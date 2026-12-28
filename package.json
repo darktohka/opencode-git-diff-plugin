@@ -1,0 +1,47 @@
+{
+  "name": "opencode-git-diff-plugin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A native two-column Git history and diff viewer for the OpenCode CLI",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/darktohka/opencode-git-diff-plugin.git"
+  },
+  "homepage": "https://github.com/darktohka/opencode-git-diff-plugin#readme",
+  "bugs": "https://github.com/darktohka/opencode-git-diff-plugin/issues",
+  "license": "MIT",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "git",
+    "diff",
+    "tui"
+  ],
+  "exports": {
+    "./tui": "./src/tui.tsx"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "bun test --no-isolate",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.6.7"
+  },
+  "peerDependencies": {
+    "@opentui/core": ">=0.8.0",
+    "@opentui/solid": ">=0.8.0",
+    "solid-js": ">=1.9.12 <2"
+  },
+  "devDependencies": {
+    "@opencode/theme": "2.6.7",
+    "@opentui/core": "0.9.18",
+    "@opentui/solid": "0.9.18",
+    "@types/bun": "latest",
+    "solid-js": "1.9.17",
+    "typescript": "latest"
+  }
+}
