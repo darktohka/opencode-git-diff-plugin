@@ -6,15 +6,7 @@ Commits are listed on the left and their patches on the right. **Uncommitted cha
 
 Built and tested with **OpenCode 2.6.7**.
 
-## Screenshots
-
-The screenshots below were captured from real OpenCode TUI sessions using a small example repository called **Orbit Tasks**. Its history contains three commits:
-
-- `c4e2a84` — **Sort active tasks and find overdue work**
-- `55c48a8` — **Improve task labels and show due dates**
-- `dad71f3` — **Start Orbit task tracker**
-
-The working tree also contains a staged edit to `src/format.ts`, an unstaged edit to `src/tasks.ts`, a new `src/report.ts`, and a generated `orbit.lock` file.
+## How to use
 
 ### Open from the status bar
 
@@ -58,22 +50,34 @@ Select a commit with the mouse, arrow keys, or `Ctrl+N` / `Ctrl+P`. Press `Ctrl+
 
 ## Installation
 
-Clone the repository into OpenCode's global plugin directory:
+Add the GitHub repository to the `plugins` array in your global OpenCode configuration at `~/.config/opencode/opencode.json`:
 
-```sh
-git clone git@github.com:darktohka/opencode-git-diff-plugin.git \
-  ~/.config/opencode/plugins/gitdiff
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    "github:darktohka/opencode-git-diff-plugin"
+  ]
+}
 ```
 
-Or download and extract the source archive into that directory. The installed directory must contain `package.json`, `src/tui.tsx`, and `src/git.ts`.
+If the file or `plugins` array already exists, add this entry without removing your other settings or plugins:
 
-OpenCode discovers global plugins automatically. Run `/reload` in an existing OpenCode TUI, or start a new TUI.
+```json
+"github:darktohka/opencode-git-diff-plugin"
+```
 
-No `bun install` is required in the installed plugin. OpenCode supplies `@opencode/plugin`, OpenTUI, and Solid at runtime. Dependencies are only needed for development and type checking.
+OpenCode installs the repository from GitHub; you do not need to clone it manually. Save the file and run `/reload` in an existing OpenCode TUI. New OpenCode sessions load the configuration automatically.
 
-## Usage
+To pin the plugin to a branch, append `#main`:
 
-Open OpenCode inside a Git repository and run `/gitdiff`, or click **Diff** in the bottom status bar.
+```json
+"github:darktohka/opencode-git-diff-plugin#main"
+```
+
+The plugin requires Git and OpenCode 2.6.7 or a compatible newer version.
+
+Open OpenCode inside a Git repository and run `/gitdiff` (or `/gd`), or click **Diff** in the bottom status bar.
 
 | Input | Action |
 | --- | --- |
