@@ -53,7 +53,8 @@ Select a commit with the mouse, arrow keys, or `Ctrl+N` / `Ctrl+P`. Press `Ctrl+
 - Mouse wheel, scrollbars, arrow keys, Page Up/Down, Home, and End for natural scrolling.
 - Binary-file and unmerged-path handling, refresh, and cancellation of stale Git operations.
 - Persistent filters through OpenCode plugin storage.
-- Read-only Git operations: the plugin does not stage, commit, checkout, or modify repository files.
+- **Follow up** on a selected commit in the current conversation or a new session at the repository root.
+- Read-only Git operations: the plugin does not stage, commit, checkout, or modify repository files. Follow-up session creation is explicit and never submits a prompt.
 
 ## Installation
 
@@ -77,6 +78,7 @@ Open OpenCode inside a Git repository and run `/gitdiff`, or click **Diff** in t
 | Input | Action |
 | --- | --- |
 | Click a commit | Load its changes |
+| **Follow up** button / `Ctrl+U` | Choose **This conversation**, **New session**, or **Cancel** for the selected commit |
 | Mouse wheel / scrollbar | Scroll the column under the pointer |
 | Arrow keys, Page Up/Down, Home/End | Scroll the focused changes viewport |
 | `Ctrl+N` / `Ctrl+P` | Select next / previous commit |
@@ -92,6 +94,16 @@ Open OpenCode inside a Git repository and run `/gitdiff`, or click **Diff** in t
 | `Escape` outside filter | Return to the previous OpenCode route |
 
 No files are excluded by default. Filtering matches the complete repository-relative pathname using JavaScript `RegExp` semantics and is applied before patches are loaded.
+
+### Follow up on a commit
+
+Select a commit and click **Follow up** (or press `Ctrl+U`). The dialog offers three choices:
+
+- **This conversation** returns to the conversation that opened the viewer and pretypes the follow-up into its prompt.
+- **New session** creates an empty session at the Git repository root and opens it with the follow-up already typed.
+- **Cancel** (or `Escape`) closes only the dialog and leaves the selected commit and viewer unchanged.
+
+The draft includes the full commit ID, short ID, subject, and repository folder, followed by a blank line where you can type your request. Existing text in the current conversation is preserved. **Neither choice sends the message.** Creating the empty new session does not submit it; review and edit the text in OpenCode, then press `Enter` yourself when ready.
 
 Examples:
 
@@ -113,18 +125,19 @@ bun run test
 bun run typecheck
 ```
 
-The tests create temporary Git repositories and cover root commits, staged/unstaged/untracked changes, renames in commits and the worktree, binary files, unusual filenames, three-row hunk context, regex filtering, and repository discovery. Rendered component tests mount the real two-column viewer, verify patch contents and exclusions, select commits, exercise the patch scroll viewport, and test keyboard and mouse focus behavior.
+The tests create temporary Git repositories and cover root commits, staged/unstaged/untracked changes, renames in commits and the worktree, binary files, unusual filenames, three-row hunk context, regex filtering, and repository discovery. Rendered component tests mount the real two-column viewer, verify patch contents and exclusions, select commits, exercise the patch scroll viewport, and test keyboard and mouse focus behavior. Follow-up tests cover the dialog choices, mouse button, cancellation, selected-commit data, delayed composer mounting, preservation of existing drafts, destination-route checks, and empty repository-root session creation without a prompt request.
 
 Tree-sitter highlighting can fall back to plain text in the headless test environment; diff colors and layout are still rendered.
 
 ## Project structure
 
 - `src/git.ts` — safe Git subprocesses, NUL-delimited parsers, revision and patch loading.
-- `src/tui.tsx` — OpenCode route, commands, status button, and OpenTUI viewer.
+- `src/followup.ts` — commit prompt formatting, composer insertion, and empty-session creation.
+- `src/tui.tsx` — OpenCode route, commands, status button, follow-up dialog, and OpenTUI viewer.
 - `tests/` — real-repository integration tests and rendered viewer tests.
 - `docs/screenshots/` — screenshots captured from real OpenCode TUI sessions with the Orbit Tasks example data.
 
-Git is executed directly without a shell. The plugin is read-only.
+Git is executed directly without a shell. Repository inspection is read-only; the only write action is the explicitly chosen creation of an empty follow-up session, which does not send its drafted message.
 
 ## License
 

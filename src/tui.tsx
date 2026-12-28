@@ -14,6 +14,12 @@ import {
 } from "@opentui/core"
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import {
+  createFollowUpPrompt,
+  fillWhenMounted,
+  openNewSession,
+  type FollowUpDestination,
+} from "./followup"
+import {
   compileExclude,
   DEFAULT_EXCLUDE,
   listRevisions,
@@ -239,7 +245,15 @@ function Patch(props: { entry: FilePatch; view: "split" | "unified"; syntax?: Sy
   )
 }
 
-export function GitDiffPage(props: { context: Context; directory: string; initialExclude: string; onClose: () => void; onExcludeChange?: (value: string) => void }) {
+export function GitDiffPage(props: {
+  context: Context
+  directory: string
+  initialExclude: string
+  onClose: () => void
+  onExcludeChange?: (value: string) => void
+  canFollowUpCurrent: boolean
+  onFollowUp?: (destination: FollowUpDestination, commit: NonNullable<Revision["commit"]>, directory: string) => void | Promise<void>
+}) {
   const context = props.context
   const theme = context.theme
   const [root, setRoot] = createSignal(props.directory)
@@ -256,6 +270,7 @@ export function GitDiffPage(props: { context: Context; directory: string; initia
   const [view, setView] = createSignal<"split" | "unified">("unified")
   const [refreshIndex, setRefreshIndex] = createSignal(0)
   const [filterFocused, setFilterFocused] = createSignal(false)
+  const [followUpOpen, setFollowUpOpen] = createSignal(false)
   let historyController: AbortController | undefined
   let diffController: AbortController | undefined
   let historyScroll: ScrollBoxRenderable | undefined
@@ -337,6 +352,53 @@ export function GitDiffPage(props: { context: Context; directory: string; initia
   const refresh = () => {
     void loadHistory(selected()?.id)
     setRefreshIndex((value) => value + 1)
+  }
+
+  const followUp = async () => {
+    const revision = selected()
+    if (!revision?.commit || followUpOpen()) return
+    setFollowUpOpen(true)
+    try {
+      const destination = await context.ui.dialog.select<FollowUpDestination | "cancel">({
+        title: `Follow up on ${revision.commit.short}`,
+        placeholder: "Choose where to write your follow-up",
+        options: [
+          {
+            title: "This conversation",
+            value: "current",
+            description: props.canFollowUpCurrent
+              ? "Return to the current conversation and pretype the follow-up"
+              : "Open the viewer from a conversation to use this option",
+            disabled: !props.canFollowUpCurrent,
+          },
+          {
+            title: "New session",
+            value: "new",
+            description: `Open a new session at ${root()}`,
+          },
+          {
+            title: "Cancel",
+            value: "cancel",
+            description: "Close this dialog and keep viewing commits",
+          },
+        ],
+        actions: [
+          {
+            bind: "escape",
+            title: "Cancel",
+            side: "right",
+            selection: "none",
+            onTrigger: () => context.ui.dialog.clear(),
+          },
+        ],
+      })
+      if (destination !== "current" && destination !== "new") return
+      await props.onFollowUp?.(destination, revision.commit, root())
+    } catch (error) {
+      context.ui.toast.show({ message: `Could not follow up: ${errorMessage(error)}`, variant: "error" })
+    } finally {
+      setFollowUpOpen(false)
+    }
   }
 
   createEffect(() => {
@@ -437,25 +499,28 @@ export function GitDiffPage(props: { context: Context; directory: string; initia
     mode: "global",
     priority: 20,
     commands: [
-      { id: "gitdiff.close", title: "Close Git diff", bind: "escape", run: props.onClose },
-      { id: "gitdiff.refresh", title: "Refresh Git history and changes", bind: "ctrl+r", enabled: () => !filterFocused(), run: refresh },
-      { id: "gitdiff.filter", title: "Edit filename exclusion regex", bind: "ctrl+f", run: () => focusArea("filter") },
-      { id: "gitdiff.clear_filter", title: "Clear filename exclusion regex", bind: "ctrl+x", enabled: () => !filterFocused(), run: clearFilter },
-      { id: "gitdiff.toggle_view", title: "Toggle split/unified patch", bind: "ctrl+d", enabled: () => !filterFocused(), run: () => setView((value) => value === "split" ? "unified" : "split") },
-      { id: "gitdiff.next", title: "Select next commit", bind: "ctrl+n", enabled: () => !filterFocused(), run: () => moveSelection(1) },
-      { id: "gitdiff.previous", title: "Select previous commit", bind: "ctrl+p", enabled: () => !filterFocused(), run: () => moveSelection(-1) },
-      { id: "gitdiff.focus_history", title: "Focus commit column", bind: "ctrl+h", enabled: () => !filterFocused(), run: () => focusArea("history") },
-      { id: "gitdiff.focus_diff", title: "Focus changes column", bind: "ctrl+l", enabled: () => !filterFocused(), run: () => focusArea("diff") },
+      { id: "gitdiff.close", title: "Close Git diff", bind: "escape", enabled: () => !followUpOpen(), run: props.onClose },
+      { id: "gitdiff.follow_up", title: "Follow up on selected commit", bind: "ctrl+u", enabled: () => !filterFocused() && !followUpOpen() && selected()?.kind === "commit", run: followUp },
+      { id: "gitdiff.refresh", title: "Refresh Git history and changes", bind: "ctrl+r", enabled: () => !filterFocused() && !followUpOpen(), run: refresh },
+      { id: "gitdiff.filter", title: "Edit filename exclusion regex", bind: "ctrl+f", enabled: () => !followUpOpen(), run: () => focusArea("filter") },
+      { id: "gitdiff.clear_filter", title: "Clear filename exclusion regex", bind: "ctrl+x", enabled: () => !filterFocused() && !followUpOpen(), run: clearFilter },
+      { id: "gitdiff.toggle_view", title: "Toggle split/unified patch", bind: "ctrl+d", enabled: () => !filterFocused() && !followUpOpen(), run: () => setView((value) => value === "split" ? "unified" : "split") },
+      { id: "gitdiff.next", title: "Select next commit", bind: "ctrl+n", enabled: () => !filterFocused() && !followUpOpen(), run: () => moveSelection(1) },
+      { id: "gitdiff.previous", title: "Select previous commit", bind: "ctrl+p", enabled: () => !filterFocused() && !followUpOpen(), run: () => moveSelection(-1) },
+      { id: "gitdiff.focus_history", title: "Focus commit column", bind: "ctrl+h", enabled: () => !filterFocused() && !followUpOpen(), run: () => focusArea("history") },
+      { id: "gitdiff.focus_diff", title: "Focus changes column", bind: "ctrl+l", enabled: () => !filterFocused() && !followUpOpen(), run: () => focusArea("diff") },
       {
         id: "gitdiff.toggle_columns",
         title: "Switch between commits and diffs; leave filter",
         bind: "tab",
+        enabled: () => !followUpOpen(),
         run: toggleColumns,
       },
       {
         id: "gitdiff.toggle_columns_reverse",
         title: "Switch between diffs and commits; leave filter",
         bind: "shift+tab",
+        enabled: () => !followUpOpen(),
         run: toggleColumns,
       },
     ],
@@ -575,6 +640,9 @@ export function GitDiffPage(props: { context: Context; directory: string; initia
             <text selectable={false} wrapMode="none" truncate fg={theme.text.base} attributes={TextAttributes.BOLD}>{selected()?.kind === "working" ? "HEAD → WORKTREE" : selected()?.title ?? "CHANGES"}</text>
             <text selectable={false} wrapMode="none" truncate fg={theme.text.muted}>{selected()?.detail ?? "Select a commit"}</text>
             <box flexDirection="row" gap={1} marginTop={1} flexShrink={0}>
+              <Show when={selected()?.commit}>
+                <Button label="Follow up" disabled={followUpOpen()} onPress={followUp} />
+              </Show>
               <Button label="Apply filter" active={draftExclude() !== appliedExclude()} onPress={applyFilter} />
               <Button label="Clear" disabled={!draftExclude() && !appliedExclude()} onPress={clearFilter} />
               <Button label={view() === "split" ? "Split view" : "Unified view"} onPress={() => setView((value) => value === "split" ? "unified" : "split")} />
@@ -612,7 +680,7 @@ export function GitDiffPage(props: { context: Context; directory: string; initia
 
       <box minHeight={2} flexShrink={0} paddingLeft={1} paddingRight={1} flexDirection="row" backgroundColor={theme.background.raised.base} border={["top"]} borderColor={theme.border.base}>
         <text selectable={false} wrapMode="word" flexGrow={1} minWidth={0} fg={theme.text.muted}>
-          Click commits/filter · wheel/arrows scroll · Ctrl+N/P commits · Tab: commits ↔ diffs (returns from filter) · Ctrl+F filter · Enter apply · Ctrl+D split · Ctrl+R refresh · Ctrl+X clear · Esc back
+          Click commits/filter · wheel/arrows scroll · Ctrl+N/P commits · Ctrl+U follow up · Tab: commits ↔ diffs · Ctrl+F filter · Enter apply · Ctrl+D split · Ctrl+R refresh · Ctrl+X clear · Esc back
         </text>
       </box>
     </box>
@@ -694,6 +762,19 @@ export default Plugin.define({
       context.ui.router.navigate(previous)
       previous = { type: "home" }
     }
+    const followUp = async (destination: FollowUpDestination, commit: NonNullable<Revision["commit"]>, directory: string) => {
+      const prompt = createFollowUpPrompt(commit, directory)
+      if (destination === "new") {
+        await openNewSession(context, directory, prompt)
+        return
+      }
+      const origin = previous
+      if (origin.type !== "session") throw new Error("Open Git Diff from a conversation to follow up in that conversation")
+      context.ui.router.navigate(origin)
+      if (!(await fillWhenMounted(context, prompt, { sessionID: origin.sessionID }))) {
+        throw new Error("Returned to the conversation, but its prompt was not available for the follow-up draft")
+      }
+    }
 
     const unregisterRoute = context.ui.router.register({
       name: ROUTE,
@@ -703,6 +784,8 @@ export default Plugin.define({
           directory={typeof data?.directory === "string" ? data.directory : context.data.location.default().directory}
           initialExclude={settings.exclude}
           onClose={close}
+          canFollowUpCurrent={previous.type === "session"}
+          onFollowUp={followUp}
           onExcludeChange={(value) => {
             void updateSettings((draft) => {
               draft.exclude = value

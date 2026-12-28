@@ -1,17 +1,19 @@
 /** @jsxImportSource @opentui/solid */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { PluginContextProvider } from "@opencode/plugin/tui"
-import type { Context, KeymapLayer } from "@opencode/plugin/tui/context"
+import type { Context, DialogSelectOptions, KeymapLayer } from "@opencode/plugin/tui/context"
 import { resolveThemeDocument } from "@opencode/theme/tui"
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
-import { BoxRenderable, InputRenderable, ScrollBoxRenderable, type Renderable } from "@opentui/core"
+import { BoxRenderable, InputRenderable, ScrollBoxRenderable, TextRenderable, type Renderable } from "@opentui/core"
 import { render } from "@opentui/solid"
 import themeDocument from "./opencode-theme.json" with { type: "json" }
 import { git } from "../src/git"
 import { GitDiffPage } from "../src/tui"
+import type { FollowUpDestination } from "../src/followup"
+import type { Commit } from "../src/git"
 
 let repo = ""
 let app: TestRendererSetup | undefined
@@ -23,7 +25,7 @@ async function command(...args: string[]) {
 }
 
 beforeEach(async () => {
-  repo = await mkdtemp(path.join(tmpdir(), "opencode-gitdiff-ui-"))
+  repo = await realpath(await mkdtemp(path.join(tmpdir(), "opencode-gitdiff-ui-")))
   temporary.push(repo)
   await command("init", "-q")
   await command("config", "user.email", "gitdiff@example.com")
@@ -45,7 +47,13 @@ afterEach(async () => {
   await Promise.all(temporary.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
 })
 
-async function mount(initialExclude = "") {
+async function mount(
+  initialExclude = "",
+  options: {
+    select?: (input: DialogSelectOptions<unknown>) => Promise<unknown>
+    onFollowUp?: (destination: FollowUpDestination, commit: Commit, directory: string) => void
+  } = {},
+) {
   app = await createTestRenderer({ width: 140, height: 40 })
   const setup = app
   const context = {
@@ -56,17 +64,54 @@ async function mount(initialExclude = "") {
         layers.push(factory())
       },
     },
+    ui: {
+      dialog: {
+        select: options.select ?? (() => Promise.resolve(undefined)),
+        clear() {},
+      },
+      toast: { show() {} },
+    },
   } as unknown as Context
   await render(
     () => (
       <PluginContextProvider value={context}>
-        <GitDiffPage context={context} directory={repo} initialExclude={initialExclude} onClose={() => {}} />
+        <GitDiffPage
+          context={context}
+          directory={repo}
+          initialExclude={initialExclude}
+          onClose={() => {}}
+          canFollowUpCurrent={true}
+          onFollowUp={options.onFollowUp}
+        />
       </PluginContextProvider>
     ),
     setup.renderer,
   )
   setup.renderer.start()
   return setup
+}
+
+async function selectCommit(setup: TestRendererSetup) {
+  await setup.waitForFrame((value) => value.includes("example.ts") && value.includes("Initial example"), { maxPasses: 100 })
+  const next = layers.flatMap((layer) => layer.commands ?? []).find((command) => command.id === "gitdiff.next")
+  if (!next) throw new Error("Commit selection command was not registered")
+  await next.run()
+  await setup.waitForFrame((value) => value.includes("Follow up") && !value.includes("HEAD → WORKTREE"), { maxPasses: 100 })
+}
+
+function followUpButton(root: Renderable): BoxRenderable {
+  let match: BoxRenderable | undefined
+  const visit = (node: Renderable): void => {
+    if (match) return
+    if (node instanceof BoxRenderable) {
+      const label = node.getChildren().find((child): child is TextRenderable => child instanceof TextRenderable)
+      if (label?.plainText === "Follow up") match = node
+    }
+    for (const child of node.getChildren()) visit(child)
+  }
+  visit(root)
+  if (!match) throw new Error("Follow up button was not mounted")
+  return match
 }
 
 describe("GitDiffPage", () => {
@@ -93,7 +138,10 @@ describe("GitDiffPage", () => {
     const commitCommand = layers.flatMap((layer) => layer.commands ?? []).find((command) => command.id === "gitdiff.next")
     expect(commitCommand).toBeDefined()
     await commitCommand!.run()
-    const commitFrame = await setup.waitForFrame((value) => value.includes("Initial example") && !value.includes("HEAD → WORKTREE"), { maxPasses: 100 })
+    const commitFrame = await setup.waitForFrame(
+      (value) => value.includes("Initial example") && value.includes("example.ts") && value.includes("const line0 = 0") && !value.includes("HEAD → WORKTREE"),
+      { maxPasses: 100 },
+    )
     expect(commitFrame).toContain("example.ts")
     expect(commitFrame).toContain("const line0 = 0")
 
@@ -175,5 +223,56 @@ describe("GitDiffPage", () => {
     expect(frame).toContain("example.ts")
     expect(frame).not.toContain("ignored.lock")
     expect(frame).toContain("1 file excluded")
+  }, 15000)
+
+  test("offers follow-up destinations and keeps the viewer open when cancelled", async () => {
+    let dialog: DialogSelectOptions<unknown> | undefined
+    let selections = 0
+    const calls: unknown[] = []
+    const setup = await mount("", {
+      select: (input) => {
+        dialog = input
+        selections++
+        return Promise.resolve("cancel")
+      },
+      onFollowUp: (...args) => calls.push(args),
+    })
+    const initial = await setup.waitForFrame((value) => value.includes("WORKTREE"), { maxPasses: 100 })
+    expect(initial).not.toContain("Follow up")
+    await selectCommit(setup)
+
+    const button = followUpButton(setup.renderer.root)
+    await setup.renderOnce()
+    await setup.mockMouse.click(button.x + 1, button.y)
+    await setup.waitFor(() => dialog !== undefined)
+    expect(dialog?.title).toMatch(/^Follow up on [0-9a-f]+$/)
+    expect(dialog?.options.map((option) => option.title)).toEqual(["This conversation", "New session", "Cancel"])
+    expect(dialog?.options[1]?.description).toContain(repo)
+    expect(calls).toHaveLength(0)
+    expect(setup.captureCharFrame()).toContain("Initial example")
+    expect(setup.captureCharFrame()).toContain("Follow up")
+
+    dialog = undefined
+    await setup.renderOnce()
+    await setup.mockMouse.click(button.x + 1, button.y)
+    await setup.waitFor(() => dialog !== undefined && selections === 2)
+    expect(calls).toHaveLength(0)
+  }, 15000)
+
+  test("passes the selected commit and destination without submitting a prompt", async () => {
+    const calls: Array<{ destination: FollowUpDestination; commit: Commit; directory: string }> = []
+    const setup = await mount("", {
+      select: () => Promise.resolve("new"),
+      onFollowUp: (destination, commit, directory) => calls.push({ destination, commit, directory }),
+    })
+    await selectCommit(setup)
+    const command = layers.flatMap((layer) => layer.commands ?? []).find((item) => item.id === "gitdiff.follow_up")
+    expect(command?.bind).toBe("ctrl+u")
+    await command?.run()
+    await setup.waitFor(() => calls.length === 1)
+    expect(calls[0]?.destination).toBe("new")
+    expect(calls[0]?.directory).toBe(repo)
+    expect(calls[0]?.commit.subject).toBe("Initial example")
+    expect(calls[0]?.commit.id).toHaveLength(40)
   }, 15000)
 })
