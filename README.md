@@ -50,11 +50,11 @@ Select a commit with the mouse, arrow keys, or `Ctrl+N` / `Ctrl+P`. Press `Ctrl+
 
 ## Installation
 
-Add the GitHub repository to the `plugins` array in your global OpenCode configuration at `~/.config/opencode/opencode.json`:
+This is a terminal-only plugin, so add the GitHub repository to the `plugins` array in `~/.config/opencode/cli.json`:
 
 ```json
 {
-  "$schema": "https://opencode.ai/config.json",
+  "$schema": "https://opencode.ai/v2/cli.json",
   "plugins": [
     "github:darktohka/opencode-git-diff-plugin"
   ]
@@ -67,7 +67,7 @@ If the file or `plugins` array already exists, add this entry without removing y
 "github:darktohka/opencode-git-diff-plugin"
 ```
 
-OpenCode installs the repository from GitHub; you do not need to clone it manually. Save the file and run `/reload` in an existing OpenCode TUI. New OpenCode sessions load the configuration automatically.
+OpenCode installs the repository from GitHub; you do not need to clone it manually or place it in the plugins directory. Save the file and run `/reload` in an existing OpenCode TUI. New OpenCode sessions load the configuration automatically.
 
 To pin the plugin to a branch, append `#main`:
 
